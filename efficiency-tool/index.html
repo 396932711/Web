@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>程序员效率工具 · DevHub</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Markdown 解析库（CDN） -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <!-- 代码高亮库（CDN） -->
+  <script src="https://cdn.jsdelivr.net/npm/highlightjs@11.9.0/highlight.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlightjs@11.9.0/styles/github-dark.min.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- 侧边栏导航 -->
+    <aside class="sidebar">
+      <div class="logo">
+        <span class="logo-icon">⚡</span>
+        <span class="logo-text">DevHub</span>
+      </div>
+      <nav class="nav">
+        <button class="nav-item active" data-view="files">
+          <span class="nav-icon">📄</span> 文件管理
+        </button>
+        <button class="nav-item" data-view="tasks">
+          <span class="nav-icon">✅</span> 事务管理
+        </button>
+        <button class="nav-item" data-view="reminders">
+          <span class="nav-icon">🔔</span> 事件提醒
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="status-dot" id="notifyStatus">
+          <span class="dot"></span><span class="text">通知未开启</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="content">
+      <!-- 视图：文件管理 -->
+      <section class="view active" id="view-files">
+        <header class="view-header">
+          <h2>📄 文件管理 <small>Markdown 编辑与查看</small></h2>
+          <div class="actions">
+            <button class="btn btn-primary" id="newFileBtn">＋ 新建文件</button>
+            <button class="btn btn-ghost" id="exportBtn">导出 .md</button>
+          </div>
+        </header>
+        <div class="files-layout">
+          <div class="file-list" id="fileList"></div>
+          <div class="editor-area">
+            <div class="editor-toolbar">
+              <input type="text" id="fileNameInput" class="file-name-input" placeholder="文件名.md" />
+              <div class="mode-switch">
+                <button class="mode-btn active" data-mode="split">分屏</button>
+                <button class="mode-btn" data-mode="edit">编辑</button>
+                <button class="mode-btn" data-mode="preview">预览</button>
+              </div>
+            </div>
+            <div class="editor-body" id="editorBody">
+              <textarea id="mdEditor" class="md-editor" placeholder="# 在这里开始书写...&#10;&#10;支持完整的 Markdown 语法。"></textarea>
+              <div id="mdPreview" class="md-preview"></div>
+            </div>
+            <div class="editor-status">
+              <span id="wordCount">字数：0</span>
+              <span id="saveStatus">未保存</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图：事务管理 -->
+      <section class="view" id="view-tasks">
+        <header class="view-header">
+          <h2>✅ 事务管理 <small>记录待完成的工作</small></h2>
+          <div class="actions">
+            <select id="taskFilter" class="select">
+              <option value="all">全部</option>
+              <option value="pending">待办</option>
+              <option value="done">已完成</option>
+              <option value="high">高优先级</option>
+            </select>
+          </div>
+        </header>
+        <div class="task-input-row">
+          <input type="text" id="taskInput" class="task-input" placeholder="添加一个待办事项，回车确认..." />
+          <select id="taskPriority" class="select select-small">
+            <option value="low">🟢 低</option>
+            <option value="medium" selected>🟡 中</option>
+            <option value="high">🔴 高</option>
+          </select>
+          <input type="date" id="taskDue" class="select select-small" />
+          <button class="btn btn-primary" id="addTaskBtn">添加</button>
+        </div>
+        <div class="task-stats" id="taskStats"></div>
+        <ul class="task-list" id="taskList"></ul>
+      </section>
+
+      <!-- 视图：事件提醒 -->
+      <section class="view" id="view-reminders">
+        <header class="view-header">
+          <h2>🔔 事件提醒 <small>喝水 · 走动 · 提交任务</small></h2>
+          <div class="actions">
+            <button class="btn btn-ghost" id="enableNotifyBtn">开启浏览器通知</button>
+            <button class="btn btn-primary" id="addReminderBtn">＋ 新建提醒</button>
+          </div>
+        </header>
+        <div class="reminder-presets">
+          <h3>快捷提醒</h3>
+          <div class="preset-grid" id="presetGrid"></div>
+        </div>
+        <div class="reminder-active">
+          <h3>进行中的提醒</h3>
+          <ul class="reminder-list" id="reminderList"></ul>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 提醒弹窗 -->
+  <div class="modal" id="reminderModal">
+    <div class="modal-content">
+      <h3 id="reminderModalTitle">新建提醒</h3>
+      <div class="form-row">
+        <label>名称</label>
+        <input type="text" id="reminderName" placeholder="例如：喝水" />
+      </div>
+      <div class="form-row">
+        <label>间隔（分钟）</label>
+        <input type="number" id="reminderInterval" min="1" value="30" />
+      </div>
+      <div class="form-row">
+        <label>提示语</label>
+        <input type="text" id="reminderMessage" placeholder="该喝杯水啦！" />
+      </div>
+      <div class="form-row">
+        <label>图标</label>
+        <input type="text" id="reminderIcon" placeholder="💧" maxlength="2" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="reminderCancel">取消</button>
+        <button class="btn btn-primary" id="reminderConfirm">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 浮动通知 -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
