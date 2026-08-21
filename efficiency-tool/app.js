@@ -136,6 +136,10 @@
       // 移动当前文件到其它文件夹
       $('#moveToSelect').addEventListener('change', (e) => this.moveCurrent(e.target.value));
 
+      // 插入图片：图片会与当前 md 绑定存到 assets，并在编辑器插入引用
+      $('#insertImageBtn').addEventListener('click', () => $('#imageInput').click());
+      $('#imageInput').addEventListener('change', (e) => this.insertImages(e.target.files));
+
       // 快捷键：Ctrl/Cmd + S 保存
       document.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 's') {
@@ -323,6 +327,7 @@
       $('#moveToSelect').value = f.parentId || '__root__';
       this.renderPreview();
       this.updateWordCount();
+      this.updateAssetsCount();
       $('#saveStatus').textContent = '已保存';
       $('#saveStatus').classList.add('saved');
       this.renderList();
@@ -334,6 +339,7 @@
       $('#moveToSelect').value = '';
       this.renderPreview();
       this.updateWordCount();
+      this.updateAssetsCount();
     },
 
     updateCurrent(content) {
@@ -343,17 +349,125 @@
 
     renderPreview() {
       const content = $('#mdEditor').value;
+      // 渲染前先把 ![](assets/xxx) 的引用替换为对应的 base64 dataUrl
+      const f = this.find(this.currentId);
+      const assets = (f && f.type === 'file' && f.assets) ? f.assets : [];
+      const processed = this.replaceAssetRefs(content, assets);
       try {
         const html = window.marked
-          ? marked.parse(content, { breaks: true, gfm: true })
-          : escapeHtml(content);
+          ? marked.parse(processed, { breaks: true, gfm: true })
+          : escapeHtml(processed);
         $('#mdPreview').innerHTML = html;
         if (window.hljs) {
-          $$('#mdPreview pre code').forEach((b) => hljs.highlightElement(b));
+          $$('#mdPreview pre code').forEach((b) => {
+            // mermaid 代码块不走 highlight
+            if (b.classList.contains('language-mermaid')) return;
+            hljs.highlightElement(b);
+          });
+        }
+        // 渲染 mermaid 图表：把 <pre><code class="language-mermaid"> 转为 <div class="mermaid">
+        if (window.mermaid) {
+          $$('#mdPreview pre code.language-mermaid').forEach((code) => {
+            const pre = code.parentElement;
+            if (!pre) return;
+            const div = document.createElement('div');
+            div.className = 'mermaid';
+            div.textContent = code.textContent;
+            pre.replaceWith(div);
+          });
+          try {
+            mermaid.run({ nodes: $$('#mdPreview .mermaid') });
+          } catch (e) { /* 静默 */ }
         }
       } catch (err) {
         $('#mdPreview').innerHTML = `<p style="color:var(--danger)">渲染失败：${escapeHtml(err.message)}</p>`;
       }
+    },
+
+    // 把 markdown 中的 ![](assets/xxx) 和 ![](xxx) 形式的本地资源引用替换为 dataUrl
+    replaceAssetRefs(content, assets) {
+      if (!assets || assets.length === 0) return content;
+      const map = {};
+      assets.forEach((a) => { map[a.name] = a.dataUrl; });
+      return content.replace(/!\[([^\]]*)\]\((assets\/)?([^)]+)\)/g, (m, alt, _p, name) => {
+        // 跳过 http/https/data 等绝对 URL
+        if (/^(https?:|data:|blob:|#)/i.test(name)) return m;
+        const clean = name.split('/').pop();
+        if (map[clean]) return `![${alt}](${map[clean]})`;
+        return m;
+      });
+    },
+
+    /* ---------- 图片资源管理 ---------- */
+    // 每个文件的图片都挂在 file.assets 数组上：[{name, dataUrl, size, addedAt}]
+    async insertImages(fileList) {
+      const files = [...fileList].filter((f) => f && f.type && f.type.startsWith('image/'));
+      if (files.length === 0) {
+        this.resetInput('#imageInput');
+        return toast({ title: '请选择有效的图片文件', type: 'warning' });
+      }
+      if (!this.currentId) {
+        this.resetInput('#imageInput');
+        return toast({ title: '请先选择一个 md 文件', type: 'warning' });
+      }
+      const f = this.find(this.currentId);
+      if (!f || f.type !== 'file') {
+        this.resetInput('#imageInput');
+        return toast({ title: '请先选择一个 md 文件', type: 'warning' });
+      }
+      if (!f.assets) f.assets = [];
+      // 处理重名：若已存在同名图片，自动加序号
+      const editor = $('#mdEditor');
+      let insertText = '';
+      for (const img of files) {
+        const dataUrl = await this.readImageAsDataUrl(img);
+        if (!dataUrl) continue;
+        let name = img.name;
+        // 避免重名
+        let finalName = name, n = 1;
+        const exists = () => f.assets.some((a) => a.name === finalName);
+        while (exists()) {
+          const dot = name.lastIndexOf('.');
+          finalName = dot > 0 ? `${name.slice(0, dot)}_${n}${name.slice(dot)}` : `${name}_${n}`;
+          n++;
+        }
+        f.assets.push({ name: finalName, dataUrl, size: img.size, addedAt: Date.now() });
+        // 在编辑器光标处插入引用
+        insertText += `\n![${finalName.replace(/\.[^.]+$/, '')}](assets/${finalName})\n`;
+      }
+      // 插入到光标位置
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      editor.value = editor.value.slice(0, start) + insertText + editor.value.slice(end);
+      editor.selectionStart = editor.selectionEnd = start + insertText.length;
+      this.updateCurrent(editor.value);
+      this.persist();
+      this.renderPreview();
+      this.updateWordCount();
+      this.updateAssetsCount();
+      this.resetInput('#imageInput');
+      toast({
+        title: `已插入 ${files.length} 张图片`,
+        message: '图片已与该 md 绑定保存',
+        type: 'success', icon: '🖼️',
+      });
+    },
+
+    readImageAsDataUrl(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result || '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+      });
+    },
+
+    updateAssetsCount() {
+      const el = $('#assetsCount');
+      const f = this.find(this.currentId);
+      const n = (f && f.type === 'file' && f.assets) ? f.assets.length : 0;
+      el.textContent = n > 0 ? `🖼️ ${n} 张` : '';
+      el.classList.toggle('has', n > 0);
     },
 
     updateWordCount() {
@@ -485,14 +599,21 @@
     exportCurrent() {
       const f = this.find(this.currentId);
       if (!f || f.type !== 'file') return toast({ title: '没有可导出的文件', type: 'warning' });
-      const blob = new Blob([f.content || ''], { type: 'text/markdown' });
+      // 导出时把 assets/xxx 引用替换为 base64，让导出的 md 自带图片
+      const exported = this.replaceAssetRefs(f.content || '', f.assets || []);
+      const blob = new Blob([exported], { type: 'text/markdown' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = f.name || 'export.md';
       a.click();
       URL.revokeObjectURL(url);
-      toast({ title: '导出成功', message: a.download, type: 'success', icon: '💾' });
+      const hasImg = (f.assets || []).length > 0;
+      toast({
+        title: '导出成功',
+        message: hasImg ? `${a.download}（含 ${(f.assets || []).length} 张图片）` : a.download,
+        type: 'success', icon: '💾',
+      });
     },
 
     /* ---------- 导入：单/多文件 ---------- */
@@ -975,6 +1096,17 @@
     // 配置 marked
     if (window.marked) {
       marked.setOptions({ breaks: true, gfm: true });
+    }
+    // 初始化 mermaid
+    if (window.mermaid) {
+      try {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'dark',
+          securityLevel: 'loose',
+          fontFamily: 'sans-serif',
+        });
+      } catch (e) { /* 静默 */ }
     }
     bindNav();
     Files.init();

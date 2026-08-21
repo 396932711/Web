@@ -267,6 +267,10 @@ button, input, select, textarea {
 }
 .mode-btn.active { background: var(--primary); color: #fff; }
 
+.btn-small { padding: 5px 10px; font-size: 12px; }
+.assets-count { font-size: 11px; color: var(--text-dim); padding: 0 4px; }
+.assets-count.has { color: var(--primary); }
+
 .editor-body { flex: 1; display: flex; overflow: hidden; }
 .editor-body.mode-edit .md-preview,
 .editor-body.mode-preview .md-editor { display: none; }
@@ -329,6 +333,16 @@ button, input, select, textarea {
 .md-preview th { background: var(--bg-elevated); }
 .md-preview img { max-width: 100%; border-radius: var(--radius-sm); }
 .md-preview hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
+.md-preview .mermaid {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  margin: 12px 0;
+  text-align: center;
+  overflow-x: auto;
+}
+.md-preview .mermaid svg { max-width: 100%; height: auto; }
 
 .editor-status {
   display: flex;

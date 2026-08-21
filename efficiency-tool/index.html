@@ -10,6 +10,8 @@
   <!-- 代码高亮库（CDN） -->
   <script src="https://cdn.jsdelivr.net/npm/highlightjs@11.9.0/highlight.min.js"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlightjs@11.9.0/styles/github-dark.min.css" />
+  <!-- Mermaid 图表渲染库（CDN） -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
 </head>
 <body>
   <div class="app">
@@ -64,6 +66,9 @@
               <select id="moveToSelect" class="select select-small" title="移动到文件夹">
                 <option value="">移动到...</option>
               </select>
+              <button class="btn btn-ghost btn-small" id="insertImageBtn" title="为当前文件插入图片（图片会与该 md 一起保存）">🖼️ 插入图片</button>
+              <input type="file" id="imageInput" accept="image/*" multiple hidden />
+              <span class="assets-count" id="assetsCount" title="当前文件已挂载的图片数"></span>
               <div class="mode-switch">
                 <button class="mode-btn active" data-mode="split">分屏</button>
                 <button class="mode-btn" data-mode="edit">编辑</button>
