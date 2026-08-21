@@ -102,6 +102,10 @@
       $('#newFileBtn').addEventListener('click', () => this.create('file'));
       $('#newFolderBtn').addEventListener('click', () => this.create('folder'));
       $('#exportBtn').addEventListener('click', () => this.exportCurrent());
+      $('#importFileBtn').addEventListener('click', () => $('#fileInput').click());
+      $('#importFolderBtn').addEventListener('click', () => $('#folderInput').click());
+      $('#fileInput').addEventListener('change', (e) => this.importFiles(e.target.files));
+      $('#folderInput').addEventListener('change', (e) => this.importFolder(e.target.files));
 
       const editor = $('#mdEditor');
       const nameInput = $('#fileNameInput');
@@ -489,6 +493,127 @@
       a.click();
       URL.revokeObjectURL(url);
       toast({ title: '导出成功', message: a.download, type: 'success', icon: '💾' });
+    },
+
+    /* ---------- 导入：单/多文件 ---------- */
+    async importFiles(fileList) {
+      const files = [...fileList].filter((f) => f && /\.(md|markdown|txt)$/i.test(f.name));
+      if (files.length === 0) {
+        this.resetInput('#fileInput');
+        return toast({ title: '未选择有效的 .md/.markdown/.txt 文件', type: 'warning' });
+      }
+      // 放入当前所在文件夹下，否则根目录
+      let parentId = this.currentParentFolder();
+      let firstId = null;
+      for (const f of files) {
+        const text = await this.readFile(f);
+        const node = {
+          id: uid(), type: 'file', name: f.name, parentId,
+          content: text, createdAt: Date.now(),
+        };
+        this.data.push(node);
+        if (!firstId) firstId = node.id;
+      }
+      if (parentId) this.setFolderOpen(parentId, true);
+      this.persist();
+      this.renderList();
+      if (firstId) this.select(firstId);
+      this.resetInput('#fileInput');
+      toast({ title: `已导入 ${files.length} 个文件`, type: 'success', icon: '📥' });
+    },
+
+    /* ---------- 导入：整个文件夹（按层级） ---------- */
+    async importFolder(fileList) {
+      const all = [...fileList];
+      if (all.length === 0) {
+        this.resetInput('#folderInput');
+        return toast({ title: '未选择文件夹', type: 'warning' });
+      }
+      // 仅保留 markdown / 文本类文件
+      const mdFiles = all.filter((f) => /\.(md|markdown|txt)$/i.test(f.name));
+      if (mdFiles.length === 0) {
+        this.resetInput('#folderInput');
+        return toast({ title: '该文件夹下没有 .md/.markdown/.txt 文件', type: 'warning' });
+      }
+      // 以选中文件夹的顶层目录名作为根文件夹
+      const rootName = this.guessFolderName(all[0]);
+      const rootFolder = {
+        id: uid(), type: 'folder', name: rootName || '导入的文件夹',
+        parentId: this.currentParentFolder(), expanded: true, createdAt: Date.now(),
+      };
+      this.data.push(rootFolder);
+      // 文件夹路径 -> id 的映射缓存
+      const folderMap = { '': rootFolder.id };
+      let firstId = null;
+
+      for (const f of mdFiles) {
+        const relPath = this.relativePath(f, rootName);
+        // 按层级逐级创建文件夹
+        const parts = relPath.split('/').filter(Boolean);
+        // parts 最后一项是文件名，前面的部分是子文件夹层级
+        let parentId = rootFolder.id;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const seg = parts.slice(0, i + 1).join('/');
+          if (!folderMap[seg]) {
+            const folder = {
+              id: uid(), type: 'folder', name: parts[i],
+              parentId, expanded: true, createdAt: Date.now(),
+            };
+            this.data.push(folder);
+            folderMap[seg] = folder.id;
+          }
+          parentId = folderMap[seg];
+        }
+        const text = await this.readFile(f);
+        const node = {
+          id: uid(), type: 'file', name: parts[parts.length - 1],
+          parentId, content: text, createdAt: Date.now(),
+        };
+        this.data.push(node);
+        if (!firstId) firstId = node.id;
+      }
+      this.setFolderOpen(rootFolder.id, true);
+      this.persist();
+      this.renderList();
+      if (firstId) this.select(firstId);
+      this.resetInput('#folderInput');
+      toast({
+        title: `已导入文件夹「${rootName}」`,
+        message: `共 ${mdFiles.length} 个 markdown 文件`,
+        type: 'success', icon: '📂',
+      });
+    },
+
+    readFile(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result || '');
+        reader.onerror = () => resolve('');
+        reader.readAsText(file, 'utf-8');
+      });
+    },
+    resetInput(sel) {
+      const el = $(sel);
+      if (el) el.value = '';
+    },
+    // 当前选中文件/文件夹所属父文件夹 id（用于新建/导入的默认位置）
+    currentParentFolder() {
+      if (!this.currentId) return null;
+      const cur = this.find(this.currentId);
+      if (!cur) return null;
+      return cur.type === 'folder' ? cur.id : cur.parentId;
+    },
+    // 从 webkitdirectory 第一个文件的 webkitRelativePath 推断顶层文件夹名
+    guessFolderName(file) {
+      const p = file.webkitRelativePath || '';
+      const top = p.split('/')[0];
+      return top && top !== file.name ? top : '导入的文件夹';
+    },
+    // 相对路径，去掉顶层文件夹名
+    relativePath(file, rootName) {
+      const p = file.webkitRelativePath || file.name;
+      if (rootName && p.startsWith(rootName + '/')) return p.slice(rootName.length + 1);
+      return p;
     },
   };
 

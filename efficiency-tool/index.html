@@ -44,6 +44,10 @@
         <header class="view-header">
           <h2>📄 文件管理 <small>Markdown 编辑与查看</small></h2>
           <div class="actions">
+            <button class="btn btn-ghost" id="importFileBtn">📥 导入文件</button>
+            <button class="btn btn-ghost" id="importFolderBtn">📂 导入文件夹</button>
+            <input type="file" id="fileInput" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden />
+            <input type="file" id="folderInput" webkitdirectory multiple hidden />
             <button class="btn btn-ghost" id="newFolderBtn">📁 新建文件夹</button>
             <button class="btn btn-primary" id="newFileBtn">＋ 新建文件</button>
             <button class="btn btn-ghost" id="exportBtn">导出 .md</button>
