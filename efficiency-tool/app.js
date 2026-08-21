@@ -63,27 +63,44 @@
   }
 
   /* ============================================================
-   * 模块一：文件管理（Markdown 编辑 & 查看）
+   * 模块一：文件管理（Markdown 编辑 & 查看 + 文件夹分层）
    * ============================================================ */
   const Files = {
-    data: [],
-    currentId: null,
+    data: [],            // 所有节点（文件 + 文件夹）
+    currentId: null,     // 当前打开的文件 id
+    openFolders: {},     // 文件夹展开状态：{ folderId: true }
     mode: 'split',
     saveTimer: null,
 
     init() {
       this.data = store.get('devhub_files', []);
+      // 数据迁移：旧节点没有 parentId/type 字段
+      this.data.forEach((n) => {
+        if (n.type === undefined) { n.type = 'file'; n.parentId = n.parentId || null; }
+        if (n.type === 'folder' && n.expanded === undefined) n.expanded = true;
+      });
       if (this.data.length === 0) {
-        this.data = [{ id: uid(), name: '欢迎.md', content: '# 欢迎使用 DevHub\n\n这是一个为程序员打造的轻量效率工具，包含：\n\n- 📄 **文件管理**：Markdown 编辑与实时预览\n- ✅ **事务管理**：待办清单与优先级\n- 🔔 **事件提醒**：定时喝水、走动、提交任务\n\n> 点击左上角「新建文件」开始记录吧！\n\n```js\nconsole.log("Hello, DevHub!");\n```', createdAt: Date.now() }];
+        const fid = uid();
+        this.data = [
+          { id: fid, type: 'folder', name: '笔记', parentId: null, expanded: true, createdAt: Date.now() },
+          {
+            id: uid(), type: 'file', name: '欢迎.md', parentId: fid,
+            content: '# 欢迎使用 DevHub\n\n这是一个为程序员打造的轻量效率工具，包含：\n\n- 📄 **文件管理**：支持文件夹分层 + Markdown 编辑与实时预览\n- ✅ **事务管理**：待办清单与优先级\n- 🔔 **事件提醒**：定时喝水、走动、提交任务\n\n> 点击右上角「新建文件」或「新建文件夹」开始吧！\n\n```js\nconsole.log("Hello, DevHub!");\n```',
+            createdAt: Date.now(),
+          },
+        ];
         store.set('devhub_files', this.data);
       }
       this.bind();
       this.renderList();
-      this.select(this.data[0]?.id);
+      // 默认选中第一个文件
+      const firstFile = this.data.find((n) => n.type === 'file');
+      if (firstFile) this.select(firstFile.id);
     },
 
     bind() {
-      $('#newFileBtn').addEventListener('click', () => this.create());
+      $('#newFileBtn').addEventListener('click', () => this.create('file'));
+      $('#newFolderBtn').addEventListener('click', () => this.create('folder'));
       $('#exportBtn').addEventListener('click', () => this.exportCurrent());
 
       const editor = $('#mdEditor');
@@ -99,7 +116,7 @@
       nameInput.addEventListener('input', () => {
         if (this.currentId) {
           const f = this.find(this.currentId);
-          if (f) { f.name = nameInput.value || '未命名.md'; this.renderList(); }
+          if (f) { f.name = nameInput.value || '未命名'; this.renderList(); }
         }
       });
       nameInput.addEventListener('blur', () => this.save());
@@ -111,6 +128,9 @@
           this.applyMode();
         });
       });
+
+      // 移动当前文件到其它文件夹
+      $('#moveToSelect').addEventListener('change', (e) => this.moveCurrent(e.target.value));
 
       // 快捷键：Ctrl/Cmd + S 保存
       document.addEventListener('keydown', (e) => {
@@ -129,52 +149,187 @@
       if (this.mode === 'preview') body.classList.add('mode-preview');
     },
 
+    /* ---------- 数据查询 ---------- */
+    find(id) { return this.data.find((n) => n.id === id); },
+    childrenOf(parentId) {
+      return this.data
+        .filter((n) => n.parentId === parentId)
+        .sort((a, b) => {
+          // 文件夹在前，再按名称
+          if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+          return (a.name || '').localeCompare(b.name || '', 'zh');
+        });
+    },
+    isFolderOpen(id) {
+      const f = this.find(id);
+      if (f && f.expanded !== undefined) return f.expanded;
+      return !!this.openFolders[id];
+    },
+    setFolderOpen(id, open) {
+      const f = this.find(id);
+      if (f && f.type === 'folder') f.expanded = open;
+      this.openFolders[id] = open;
+    },
+    getPath(id) {
+      const path = [];
+      let cur = this.find(id);
+      while (cur) {
+        path.unshift(cur);
+        cur = cur.parentId ? this.find(cur.parentId) : null;
+      }
+      return path;
+    },
+
+    /* ---------- 渲染列表（树形） ---------- */
     renderList() {
       const list = $('#fileList');
       list.innerHTML = '';
+      const roots = this.childrenOf(null);
       if (this.data.length === 0) {
-        list.innerHTML = '<div class="empty-state">暂无文件<br>点击「新建文件」创建</div>';
-        return;
+        list.innerHTML = '<div class="empty-state">暂无文件<br>点击「新建文件」或「新建文件夹」</div>';
+      } else if (roots.length === 0) {
+        list.innerHTML = '<div class="empty-state">根目录为空</div>';
+      } else {
+        roots.forEach((n) => this.renderNode(n, list, 0));
       }
-      this.data.forEach((f) => {
-        const item = document.createElement('div');
-        item.className = 'file-item' + (f.id === this.currentId ? ' active' : '');
-        item.innerHTML = `
-          <span class="file-emoji">📘</span>
-          <span class="file-title">${escapeHtml(f.name || '未命名')}</span>
-          <button class="file-del" title="删除">✕</button>`;
-        item.addEventListener('click', (e) => {
-          if (e.target.classList.contains('file-del')) {
-            e.stopPropagation();
-            this.delete(f.id);
-          } else {
-            this.select(f.id);
+      this.renderBreadcrumb();
+      this.renderMoveSelect();
+    },
+
+    renderNode(node, container, depth) {
+      const item = document.createElement('div');
+      const isFolder = node.type === 'folder';
+      item.className = 'file-item'
+        + (node.id === this.currentId ? ' active' : '')
+        + (isFolder ? ' is-folder' : '')
+        + (isFolder && this.isFolderOpen(node.id) ? ' open' : '');
+      item.style.paddingLeft = (16 + depth * 16) + 'px';
+      const emoji = isFolder
+        ? (this.isFolderOpen(node.id) ? '📂' : '📁')
+        : '📘';
+      const toggle = isFolder
+        ? `<span class="file-toggle">${this.isFolderOpen(node.id) ? '▼' : '▶'}</span>`
+        : `<span class="file-toggle"></span>`;
+      item.innerHTML = `
+        ${toggle}
+        <span class="file-emoji">${emoji}</span>
+        <span class="file-title">${escapeHtml(node.name || '未命名')}</span>
+        <button class="file-del" title="删除">✕</button>`;
+      item.addEventListener('click', (e) => {
+        if (e.target.classList.contains('file-del')) {
+          e.stopPropagation();
+          this.delete(node.id);
+        } else if (isFolder) {
+          this.setFolderOpen(node.id, !this.isFolderOpen(node.id));
+          this.persist();
+          this.renderList();
+        } else {
+          this.select(node.id);
+        }
+      });
+      container.appendChild(item);
+      // 递归渲染展开的子节点
+      if (isFolder && this.isFolderOpen(node.id)) {
+        this.childrenOf(node.id).forEach((c) => this.renderNode(c, container, depth + 1));
+      }
+    },
+
+    /* ---------- 面包屑 ---------- */
+    renderBreadcrumb() {
+      const bc = $('#fileBreadcrumb');
+      bc.innerHTML = '';
+      // 根目录
+      const root = document.createElement('button');
+      root.className = 'crumb' + (this.currentId ? '' : ' current');
+      root.textContent = '🏠 全部文件';
+      root.addEventListener('click', () => { this.currentId = null; this.clearEditor(); this.renderList(); });
+      bc.appendChild(root);
+
+      if (!this.currentId) return;
+      const path = this.getPath(this.currentId);
+      path.forEach((node, i) => {
+        const sep = document.createElement('span');
+        sep.className = 'crumb-sep';
+        sep.textContent = '/';
+        bc.appendChild(sep);
+        const c = document.createElement('button');
+        c.className = 'crumb' + (i === path.length - 1 ? ' current' : '');
+        c.textContent = node.name || '未命名';
+        c.addEventListener('click', () => {
+          if (node.type === 'folder') {
+            this.setFolderOpen(node.id, true);
+            this.persist();
           }
+          this.select(node.type === 'file' ? node.id : null);
         });
-        list.appendChild(item);
+        bc.appendChild(c);
       });
     },
 
-    find(id) { return this.data.find((f) => f.id === id); },
+    /* ---------- 「移动到」下拉 ---------- */
+    renderMoveSelect() {
+      const sel = $('#moveToSelect');
+      const prev = sel.value;
+      sel.innerHTML = '<option value="">移动到...</option>';
+      // 根目录选项
+      const rootOpt = document.createElement('option');
+      rootOpt.value = '__root__';
+      rootOpt.textContent = '🏠 根目录';
+      sel.appendChild(rootOpt);
+      // 递归添加文件夹（排除当前文件自身及其后代文件夹，避免循环）
+      const excludeIds = new Set();
+      if (this.currentId) {
+        excludeIds.add(this.currentId);
+        const collectDescendants = (pid) => {
+          this.data.filter((n) => n.parentId === pid).forEach((n) => {
+            excludeIds.add(n.id);
+            if (n.type === 'folder') collectDescendants(n.id);
+          });
+        };
+        collectDescendants(this.currentId);
+      }
+      const addFolderOption = (folder, depth) => {
+        if (excludeIds.has(folder.id)) return;
+        const opt = document.createElement('option');
+        opt.value = folder.id;
+        opt.textContent = '　'.repeat(depth) + '📁 ' + (folder.name || '未命名');
+        sel.appendChild(opt);
+        this.childrenOf(folder.id)
+          .filter((n) => n.type === 'folder')
+          .forEach((c) => addFolderOption(c, depth + 1));
+      };
+      this.childrenOf(null)
+        .filter((n) => n.type === 'folder')
+        .forEach((f) => addFolderOption(f, 0));
+      sel.value = prev;
+    },
 
+    /* ---------- 选择文件 ---------- */
     select(id) {
       this.save();
       this.currentId = id;
-      const f = this.find(id);
-      if (!f) {
-        $('#mdEditor').value = '';
-        $('#fileNameInput').value = '';
-        this.renderPreview();
-        this.updateWordCount();
+      const f = id ? this.find(id) : null;
+      if (!f || f.type !== 'file') {
+        this.clearEditor();
+        this.renderList();
         return;
       }
       $('#mdEditor').value = f.content || '';
       $('#fileNameInput').value = f.name || '';
+      $('#moveToSelect').value = f.parentId || '__root__';
       this.renderPreview();
       this.updateWordCount();
       $('#saveStatus').textContent = '已保存';
       $('#saveStatus').classList.add('saved');
       this.renderList();
+    },
+
+    clearEditor() {
+      $('#mdEditor').value = '';
+      $('#fileNameInput').value = '';
+      $('#moveToSelect').value = '';
+      this.renderPreview();
+      this.updateWordCount();
     },
 
     updateCurrent(content) {
@@ -209,44 +364,123 @@
       this.saveTimer = setTimeout(() => this.save(), 800);
     },
 
+    persist() { store.set('devhub_files', this.data); },
+
     save() {
       const f = this.find(this.currentId);
-      if (f) {
+      if (f && f.type === 'file') {
         f.content = $('#mdEditor').value;
         f.name = $('#fileNameInput').value || '未命名.md';
         f.updatedAt = Date.now();
       }
-      store.set('devhub_files', this.data);
+      this.persist();
       $('#saveStatus').textContent = '已保存';
       $('#saveStatus').classList.add('saved');
     },
 
-    create() {
-      const f = { id: uid(), name: '新文件.md', content: '# 新文件\n\n', createdAt: Date.now() };
-      this.data.unshift(f);
-      store.set('devhub_files', this.data);
+    /* ---------- 新建 ---------- */
+    create(type) {
+      // 新节点放在当前打开文件所在文件夹下，否则放根目录
+      let parentId = null;
+      if (this.currentId) {
+        const cur = this.find(this.currentId);
+        if (cur) parentId = cur.type === 'folder' ? cur.id : cur.parentId;
+      }
+      const name = type === 'folder' ? '新文件夹' : '新文件.md';
+      const node = {
+        id: uid(),
+        type,
+        name,
+        parentId,
+        createdAt: Date.now(),
+      };
+      if (type === 'file') node.content = '# 新文件\n\n';
+      if (type === 'folder') node.expanded = true;
+      this.data.push(node);
+      // 自动展开父文件夹
+      if (parentId) this.setFolderOpen(parentId, true);
+      this.persist();
       this.renderList();
-      this.select(f.id);
-      $('#fileNameInput').focus();
-      $('#fileNameInput').select();
-      toast({ title: '已创建新文件', type: 'success', icon: '📄' });
+      if (type === 'file') {
+        this.select(node.id);
+        $('#fileNameInput').focus();
+        $('#fileNameInput').select();
+        toast({ title: '已创建新文件', type: 'success', icon: '📄' });
+      } else {
+        toast({ title: '已创建新文件夹', type: 'success', icon: '📁' });
+        // 进入重命名：通过 prompt 简化交互
+        const newName = prompt('文件夹名称：', name);
+        if (newName && newName.trim()) {
+          node.name = newName.trim();
+          this.persist();
+          this.renderList();
+        }
+      }
     },
 
-    delete(id) {
-      if (!confirm('确定删除这个文件吗？此操作不可撤销。')) return;
-      this.data = this.data.filter((f) => f.id !== id);
-      store.set('devhub_files', this.data);
-      if (this.currentId === id) {
-        this.currentId = null;
-        this.select(this.data[0]?.id);
-      }
+    /* ---------- 移动文件 ---------- */
+    moveCurrent(targetValue) {
+      if (!this.currentId) return;
+      const f = this.find(this.currentId);
+      if (!f || f.type !== 'file') return;
+      const newParentId = targetValue === '__root__' ? null : targetValue;
+      if (f.parentId === newParentId) return;
+      f.parentId = newParentId;
+      if (newParentId) this.setFolderOpen(newParentId, true);
+      this.persist();
       this.renderList();
-      toast({ title: '文件已删除', type: 'danger', icon: '🗑️' });
+      toast({ title: '已移动文件', type: 'success', icon: '📂' });
+    },
+
+    /* ---------- 删除（含递归） ---------- */
+    delete(id) {
+      const node = this.find(id);
+      if (!node) return;
+      const isFolder = node.type === 'folder';
+      let msg = `确定删除${isFolder ? '文件夹' : '文件'}「${node.name}」吗？`;
+      if (isFolder) {
+        const childCount = this.countDescendants(id);
+        if (childCount > 0) msg += `\n此文件夹下有 ${childCount} 个内容，将一并删除！`;
+      }
+      msg += '\n此操作不可撤销。';
+      if (!confirm(msg)) return;
+
+      // 收集要删除的 id
+      const toDelete = new Set([id]);
+      const collect = (pid) => {
+        this.data.filter((n) => n.parentId === pid).forEach((n) => {
+          toDelete.add(n.id);
+          if (n.type === 'folder') collect(n.id);
+        });
+      };
+      collect(id);
+      this.data = this.data.filter((n) => !toDelete.has(n.id));
+      this.persist();
+      if (this.currentId && toDelete.has(this.currentId)) {
+        this.currentId = null;
+        const nextFile = this.data.find((n) => n.type === 'file');
+        this.select(nextFile ? nextFile.id : null);
+      } else {
+        this.renderList();
+      }
+      toast({ title: `${isFolder ? '文件夹' : '文件'}已删除`, type: 'danger', icon: '🗑️' });
+    },
+
+    countDescendants(id) {
+      let count = 0;
+      const walk = (pid) => {
+        this.data.filter((n) => n.parentId === pid).forEach((n) => {
+          count++;
+          if (n.type === 'folder') walk(n.id);
+        });
+      };
+      walk(id);
+      return count;
     },
 
     exportCurrent() {
       const f = this.find(this.currentId);
-      if (!f) return toast({ title: '没有可导出的文件', type: 'warning' });
+      if (!f || f.type !== 'file') return toast({ title: '没有可导出的文件', type: 'warning' });
       const blob = new Blob([f.content || ''], { type: 'text/markdown' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

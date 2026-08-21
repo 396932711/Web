@@ -44,15 +44,22 @@
         <header class="view-header">
           <h2>📄 文件管理 <small>Markdown 编辑与查看</small></h2>
           <div class="actions">
+            <button class="btn btn-ghost" id="newFolderBtn">📁 新建文件夹</button>
             <button class="btn btn-primary" id="newFileBtn">＋ 新建文件</button>
             <button class="btn btn-ghost" id="exportBtn">导出 .md</button>
           </div>
         </header>
         <div class="files-layout">
-          <div class="file-list" id="fileList"></div>
+          <div class="file-side">
+            <div class="breadcrumb" id="fileBreadcrumb"></div>
+            <div class="file-list" id="fileList"></div>
+          </div>
           <div class="editor-area">
             <div class="editor-toolbar">
               <input type="text" id="fileNameInput" class="file-name-input" placeholder="文件名.md" />
+              <select id="moveToSelect" class="select select-small" title="移动到文件夹">
+                <option value="">移动到...</option>
+              </select>
               <div class="mode-switch">
                 <button class="mode-btn active" data-mode="split">分屏</button>
                 <button class="mode-btn" data-mode="edit">编辑</button>
